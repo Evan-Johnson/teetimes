@@ -1,0 +1,14 @@
+name = "tee-times"
+main = "src/index.ts"
+compatibility_date = "2026-07-01"
+
+[vars]
+ALLOWED_ORIGINS = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tee-times"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[triggers]
+crons = ["*/2 * * * *"]

@@ -1,0 +1,4 @@
+DEV=1
+INVITE_CODE=local-golf
+VAPID_SUBJECT=mailto:developer@example.com
+# Append both lines from node scripts/gen-vapid.mjs
