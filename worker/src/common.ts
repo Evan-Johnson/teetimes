@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  INVENTORY?: DurableObjectNamespace<import('./index').Inventory>;
   DEV?: string;
   ALLOWED_ORIGINS: string;
   INVITE_CODE: string;
@@ -49,7 +50,7 @@ export function localNow(tz: string, now = Date.now()) {
 export function expired(w: Pick<Window, 'date' | 'to'>, tz: string, now = Date.now()) {
   return w.date + ' ' + w.to <= localNow(tz, now);
 }
-export function validDate(date: unknown, tz = 'America/Denver'): asserts date is string {
+export function validDate(date: unknown, tz = 'America/Phoenix'): asserts date is string {
   const today = Date.parse(localNow(tz).slice(0, 10));
   check(
     typeof date === 'string' &&

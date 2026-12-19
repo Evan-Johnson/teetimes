@@ -1,0 +1,95 @@
+[
+  {
+    "courseId": "54f14dca0c8ad60378b0437d",
+    "teetimes": [
+      {
+        "teetime": "2026-12-23T14:15:00.000Z",
+        "minPlayers": 1,
+        "maxPlayers": 4,
+        "bookedPlayers": 0,
+        "rates": [
+          {
+            "name": "Public 9 Holes",
+            "holes": 9,
+            "allowedPlayers": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "greenFeeWalking": 4400,
+            "promotion": {
+              "discount": 0.23,
+              "greenFeeWalking": 3400
+            }
+          }
+        ]
+      },
+      {
+        "teetime": "2026-12-23T15:27:00.000Z",
+        "minPlayers": 1,
+        "maxPlayers": 1,
+        "bookedPlayers": 3,
+        "rates": [
+          {
+            "name": "Public 9 Holes",
+            "holes": 9,
+            "allowedPlayers": [
+              1
+            ],
+            "greenFeeWalking": 4400,
+            "promotion": {
+              "discount": 0.23,
+              "greenFeeWalking": 3400
+            }
+          }
+        ]
+      },
+      {
+        "teetime": "2026-12-24T00:18:00.000Z",
+        "minPlayers": 1,
+        "maxPlayers": 4,
+        "bookedPlayers": 0,
+        "rates": [
+          {
+            "name": "Mesa Resident/Ranch Card",
+            "holes": 18,
+            "allowedPlayers": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "greenFeeCart": 6400,
+            "promotion": {
+              "discount": 0.23,
+              "greenFeeCart": 4900
+            }
+          },
+          {
+            "name": "Maricopa County Resident",
+            "holes": 18,
+            "allowedPlayers": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "greenFeeCart": 5900
+          },
+          {
+            "name": "Public",
+            "holes": 18,
+            "allowedPlayers": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "greenFeeCart": 6900
+          }
+        ]
+      }
+    ]
+  }
+]

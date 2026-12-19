@@ -1,0 +1,63 @@
+[
+  {
+    "courseId": "54f14b510c8ad60378b00df6",
+    "teetimes": [
+      {
+        "teetime": "2026-12-23T20:52:00.000Z",
+        "minPlayers": 1,
+        "maxPlayers": 3,
+        "bookedPlayers": 1,
+        "rates": [
+          {
+            "name": "18 Holes",
+            "holes": 18,
+            "allowedPlayers": [
+              1,
+              2,
+              3
+            ],
+            "greenFeeCart": 7200
+          },
+          {
+            "name": "Walking",
+            "holes": 18,
+            "allowedPlayers": [
+              1,
+              2,
+              3
+            ],
+            "greenFeeWalking": 7200,
+            "promotion": {
+              "discount": 0.25,
+              "greenFeeWalking": 5400
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "courseId": "54f14cd40c8ad60378b02e7c",
+    "teetimes": [
+      {
+        "teetime": "2026-12-23T14:30:00.000Z",
+        "minPlayers": 1,
+        "maxPlayers": 4,
+        "bookedPlayers": 0,
+        "rates": [
+          {
+            "name": "9 Holes",
+            "holes": 9,
+            "allowedPlayers": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "greenFeeWalking": 1650
+          }
+        ]
+      }
+    ]
+  }
+]

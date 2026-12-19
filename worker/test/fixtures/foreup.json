@@ -1,0 +1,34 @@
+[
+  {
+    "time": "2026-12-23 07:30",
+    "schedule_id": 9443,
+    "holes": 18,
+    "available_spots": 2,
+    "minimum_players": 1,
+    "maximum_players_per_booking": 4,
+    "allowed_group_sizes": [
+      "1",
+      "2",
+      "3",
+      "4"
+    ],
+    "booking_class_id": 12668,
+    "green_fee": 71
+  },
+  {
+    "time": "2026-12-23 07:37",
+    "schedule_id": 9443,
+    "holes": 18,
+    "available_spots": 4,
+    "minimum_players": 1,
+    "maximum_players_per_booking": 4,
+    "allowed_group_sizes": [
+      "1",
+      "2",
+      "3",
+      "4"
+    ],
+    "booking_class_id": 12668,
+    "green_fee": 71
+  }
+]

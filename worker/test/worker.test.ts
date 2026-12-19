@@ -345,14 +345,12 @@ it('tracks a full course, decrypts a signed push, suppresses repeats and notifie
 
 it('upserts subscriptions, fans out, drops 404/410 devices and supports unsubscribe', async () => {
   await create();
-  const network = vi
-    .spyOn(globalThis, 'fetch')
-    .mockImplementation(
-      async (target) =>
-        new Response(null, {
-          status: String(target).endsWith('/404') ? 404 : String(target).endsWith('/410') ? 410 : 201,
-        }),
-    );
+  const network = vi.spyOn(globalThis, 'fetch').mockImplementation(
+    async (target) =>
+      new Response(null, {
+        status: String(target).endsWith('/404') ? 404 : String(target).endsWith('/410') ? 410 : 201,
+      }),
+  );
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   for (const suffix of ['', '', '/404', '/410']) {
     await api('/push/subscribe', 'POST', { ...subscription, endpoint: endpoint + suffix });
@@ -411,4 +409,128 @@ it('persists ZIP coordinates, limits distance, and returns an empty list far awa
   expect((await api(search)).courses).toHaveLength(4);
   expect(network).toHaveBeenCalledTimes(1);
   expect((await api(search.replace('80202', '10001'))).courses).toEqual([]);
+});
+
+it('hides demo courses, stale favorites and trackers outside DEV=1', async () => {
+  await create();
+  await favorite();
+  await track();
+  const prod = { ...env, DEV: undefined };
+  await DB.prepare("INSERT INTO zip_cache VALUES('80202',39.75,-105)").run();
+  expect((await api(search, 'GET', undefined, 200, prod)).courses).toEqual([]);
+  expect((await api('/favorites', 'GET', undefined, 200, prod)).favorites).toEqual([]);
+  expect((await api('/trackers', 'GET', undefined, 200, prod)).trackers).toEqual([]);
+  await api('/favorites/foxglove', 'PUT', undefined, 404, prod);
+  await api('/trackers', 'POST', watch, 404, prod);
+  const spy = vi.spyOn(demo, 'getTeeTimes');
+  await runTrackers(prod);
+  expect(spy).not.toHaveBeenCalled();
+});
+
+it('bounds a cold Phoenix search and shares a single cache read and write batch', async () => {
+  await create();
+  await DB.prepare("INSERT INTO zip_cache VALUES ('85281',33.42,-111.94)").run();
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+    if (String(url).includes('quick18.com') || String(url).includes('play18.com')) {
+      return new Response(
+        String(url).includes('searchmatrix')
+          ? '<div id="searchMatrix">No tee times</div>'
+          : 'window.teeTimeRows = [];',
+      );
+    }
+    return Response.json([]);
+  });
+  const query = search.replace('80202', '85281').replace('radius=25', 'radius=50');
+  const read = vi.spyOn(DB, 'prepare');
+  const batch = vi.spyOn(DB, 'batch');
+  const first = (await api(query)).courses;
+  expect(first).toHaveLength(31);
+  expect(first.filter((c: any) => c.status === 'ok')).toHaveLength(30);
+  const farthest = first.at(-1);
+  expect(farthest.status).toBe('skipped');
+  expect(fetch.mock.calls.length).toBeLessThanOrEqual(23);
+  expect(fetch.mock.calls.length).toBeGreaterThanOrEqual(22);
+  expect(read.mock.calls.filter(([sql]) => sql.includes('FROM availability_cache'))).toHaveLength(1);
+  expect(batch).toHaveBeenCalledTimes(1);
+  fetch.mockClear();
+  await api(query);
+  expect(fetch).not.toHaveBeenCalled();
+  await api('/favorites/' + farthest.id, 'PUT');
+  const next = (await api(query)).courses;
+  expect(next[0]).toMatchObject({ id: farthest.id, status: 'ok', favorite: true });
+  expect(next.filter((c: any) => c.status === 'skipped')).toHaveLength(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  // Favoriting every course is safe even if the normal cutoff is exceeded.
+  await DB.batch(
+    first.map((c: any) =>
+      DB.prepare('INSERT OR IGNORE INTO favorites SELECT id,? FROM users').bind(c.id),
+    ),
+  );
+  expect((await api(query)).courses.every((c: any) => c.favorite && c.status === 'ok')).toBe(true);
+});
+
+it('shares a single Kenna request between cron trackers and a search', async () => {
+  await create();
+  for (const courseId of ['aguila-9', 'aguila-18']) {
+    await api('/favorites/' + courseId, 'PUT');
+    await api('/trackers', 'POST', { ...watch, courseId });
+  }
+  const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([]));
+  await job();
+  expect(network).toHaveBeenCalledOnce();
+  expect(String(network.mock.calls[0][0])).toMatch(/facilityIds=(4322,287|287,4322)$/);
+  await availability(
+    courses.find((c) => c.id === 'aguila-9')!,
+    date,
+    env,
+  );
+  expect(network).toHaveBeenCalledOnce();
+});
+
+it('passes an authenticated search and scheduled check through the local Durable Object', async () => {
+  await create();
+  const bound = { ...env, INVENTORY: (bindings as unknown as Env).INVENTORY };
+  expect(bound.INVENTORY).toBeDefined();
+  await DB.prepare("INSERT INTO zip_cache VALUES ('85281',33.42,-111.94)").run();
+  // Warm every production entry so the RPC executes without any network.
+  await DB.batch(
+    courses
+      .filter((c) => c.provider !== 'demo')
+      .map((c) =>
+        DB.prepare("INSERT INTO availability_cache VALUES(?,?,?,NULL,'[]')").bind(
+          c.id,
+          date,
+          Date.now() + 60000,
+        ),
+      ),
+  );
+  const result = await api(search.replace('80202', '85281'), 'GET', undefined, 200, bound);
+  expect(result.courses.length).toBeGreaterThan(20);
+  expect(result.courses[0].status).toBe('ok');
+  await api('/favorites/dobson', 'PUT');
+  await api('/trackers', 'POST', { ...watch, courseId: 'dobson' });
+  await worker.scheduled(createScheduledController(), bound);
+  expect((await api('/trackers')).trackers[0].lastCheckedAt).toBeTypeOf('number');
+});
+
+it('splits large tracker device lists into bounded deliveries without losing recipients', async () => {
+  await create();
+  await favorite();
+  await track();
+  await open();
+  const devices = Array.from({ length: 27 }, (_, i) => endpoint + '-' + i);
+  await DB.batch(
+    devices.map((url) =>
+      DB.prepare('INSERT INTO push_subscriptions SELECT ?,id,?,? FROM users').bind(url, ua, auth),
+    ),
+  );
+  const deliver = vi.fn(
+    async (_user: number, _payload: unknown, list: { endpoint: string }[]) => list.length,
+  );
+  const inventory = { getByName: () => ({ deliver }) } as unknown as Env['INVENTORY'];
+  await runTrackers({ ...env, INVENTORY: inventory });
+  expect(deliver.mock.calls.map((call) => call[2].length)).toEqual([24, 3]);
+  expect(deliver.mock.calls.flatMap((call) => call[2].map((d) => d.endpoint)).sort()).toEqual(
+    devices.sort(),
+  );
 });

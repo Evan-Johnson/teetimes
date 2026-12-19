@@ -2,6 +2,9 @@ import { api } from './api.js';
 import { read, save } from './store.js';
 import * as push from './push.js';
 
+const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+if (local) document.querySelector('header').append(el('span', '', 'Demo'));
+
 const main = document.querySelector('main');
 const nav = document.querySelector('nav');
 const notice = document.querySelector('#notice');
@@ -166,14 +169,19 @@ function welcome(restore = false) {
   main.replaceChildren(el('section', 'panel splash', el('div', 'landscape'), form));
 }
 
-// All four demo courses share the Denver calendar. Date inputs store plain
-// calendar days so a device's UTC offset can't shift a chosen day.
+// Plain dates keep the chosen day independent of the device's UTC offset.
 const dayAt = (date, delta) => new Date(Date.parse(date) + delta * 86400000).toISOString().slice(0, 10);
-const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Denver' }).format(new Date());
+const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Phoenix' }).format(new Date());
 function defaults() {
   const now = today();
   const saturday = dayAt(now, 6 - new Date(now).getUTCDay() || 7);
-  const values = read('query', { zip: '80202', from: '08:00', to: '12:00', players: 2, radius: 25 });
+  const values = read('query', {
+    zip: local ? '80202' : '',
+    from: '08:00',
+    to: '12:00',
+    players: 2,
+    radius: 25,
+  });
   if (!values.date || values.date < now) values.date = saturday;
   return values;
 }
@@ -212,7 +220,7 @@ function search() {
   const summary = el(
     'p',
     'hint',
-    'Demo courses are near Denver, CO (80202). Times are local to the course.',
+    (local ? 'Demo courses are near Denver, CO (80202). ' : '') + 'Times are local to the course.',
   );
   page.append(el('h1', '', 'Search'), form, summary, results);
   form.oninput = () => {
@@ -233,7 +241,9 @@ function search() {
     const w = { ...query, players: Number(query.players) };
     const render = (cards) => {
       if (!cards.length) {
-        results.replaceChildren(status('No courses in this radius. Try a wider area or ZIP 80202.'));
+        results.replaceChildren(
+          status('No courses in this radius. Try a wider radius or another ZIP code.'),
+        );
         return;
       }
       cards.sort(
@@ -299,12 +309,13 @@ function courseCard(course, w, refresh) {
       favorite,
     ),
   );
-  if (c.status === 'error') card.append(status("Couldn't check this course", true));
+  if (c.status === 'skipped') card.append(status('Not checked - narrow your radius'));
+  else if (c.status === 'error') card.append(status("Couldn't check this course", true));
   else if (c.times.length) {
     const grid = el('div', 'slots');
     for (const time of c.times) {
       const meta = [
-        time.price != null && '$' + time.price,
+        time.price > 0 && '$' + (Number.isInteger(time.price) ? time.price : time.price.toFixed(2)),
         time.holes && time.holes + ' holes',
         time.spots + ' open',
       ].filter(Boolean);

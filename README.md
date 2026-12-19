@@ -2,7 +2,11 @@
 
 Tee Times is a phone-first PWA for finding golf openings and watching favorite courses. The app is static HTML, CSS, and ES modules. A Cloudflare Worker handles profiles, searches, D1 storage, a two-minute scheduled check, and encrypted Web Push. The app never places a reservation.
 
-The four courses near **80202** are fictional. Times come from the demo connector and booking chips link to example.com. ZIP lookups use Zippopotam.us. See the [Worker guide](worker/README.md) for the connector contract and job behavior.
+Search the Phoenix area for public tee times at **31 course and rate entries** across TeeItUp, foreUP and Quick18. Separate cards distinguish named courses and separately bookable nines. Choose a ZIP on first use. The app remembers the last search. Times are course-local and prices, when provided, are per player. Confirm the final rate, fees and restrictions on the linked booking page.
+
+The Worker uses Zippopotam.us for ZIP coordinates and a shared 60-second D1 availability cache. Each search prioritizes favorites, then checks the nearest remaining courses up to 30 total. All in-radius favorites are checked even above 30. Other cards say “Not checked - narrow your radius”. The [Worker guide](worker/README.md) covers providers, coverage gaps and Free plan limits.
+
+Local `DEV=1` also enables four fictional courses near **80202**. Only these courses use example.com.
 
 ## Run locally
 
@@ -49,7 +53,7 @@ Use Node.js 24 and npm. Run the following commands from the repository root.
 
 5. Create a profile. Save the sync code from Settings somewhere private. Restoring a profile issues another token and keeps existing devices signed in. Losing the code and all signed-in devices loses access to the profile.
 
-## Try an opening
+## Try a demo opening locally
 
 Search ZIP 80202 for next Saturday from 8 AM to noon. Star **Foxglove Links**, then tap **Track this slot**. Enable notifications if supported. In a third terminal, run this from `worker/` with the same profile's sync code and the exact date chosen in the app. The script reads the code without echoing it in Bash or Zsh.
 
@@ -86,11 +90,13 @@ On iPhone, open the HTTPS deployment in Safari, choose **Share → Add to Home S
 
 From `worker/`, run `npm test` for the Workers Vitest suite, `npm run typecheck` for TypeScript, and `npm run test:sw` for simulated service-worker events. These checks do not require running servers. The Worker tests use isolated D1 storage, mock network requests, verify the RFC 8291 vector, and decrypt the end-to-end push.
 
+Run `node scripts/test-ui.mjs` in `worker/` to check the production search UI against mock results. The separate manual `node scripts/live-check.mjs` contacts the enabled public booking sites for a date five days ahead in Phoenix. It does not book or use the deployed Worker.
+
 With both local servers running as above, `npm run smoke` drives the app in jsdom against the live local API. It uses the default invite or the `INVITE_CODE` environment variable. It creates a local test profile, uses a future date and adds a demo opening, then deletes its tracker. It needs network access for the first ZIP lookup. This test substitutes browser dialog behavior and does not send a real push.
 
 ## Deployment checklist
 
-These are manual production steps. Use different secrets from local development.
+These are manual production steps. For an existing deployment, retain the existing D1 ID and secrets. This version adds the `INVENTORY` Durable Object binding and its `inventory-v1` SQLite class migration in `worker/wrangler.toml`. They ship together with the Worker. There is no new D1 migration. The initial setup below is for a new deployment.
 
 1. From `worker/`, run `npx wrangler login`.
 2. Run `npx wrangler d1 create tee-times`. Replace the placeholder `database_id` in `wrangler.toml` with the returned ID. Keep the binding named `DB`.

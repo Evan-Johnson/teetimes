@@ -27,12 +27,12 @@ async function hkdf(secret: ArrayBuffer, salt: Uint8Array, info: Uint8Array, len
   const key = await subtle.importKey('raw', secret, 'HKDF', false, ['deriveBits']);
   return subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, key, length * 8);
 }
-interface Device {
+export interface Device {
   endpoint: string;
   p256dh: string;
   auth: string;
 }
-interface Payload {
+export interface Payload {
   title: string;
   body: string;
   url: string;
@@ -128,33 +128,56 @@ export async function notify(env: Env, user: number, payload: Payload, target?: 
   )
     .bind(user, target ?? null, target ?? null)
     .all<Device>();
-  const attempts = await Promise.allSettled(
-    results.map(async (d) => {
-      const body = await encrypt(utf8(JSON.stringify(payload)), d);
-      const response = await fetch(d.endpoint, {
-        method: 'POST',
-        redirect: 'manual',
-        body,
-        signal: AbortSignal.timeout(8000),
-        headers: {
-          Authorization: await authorization(d.endpoint, env),
-          TTL: '3600',
-          Urgency: 'high',
-          'Content-Encoding': 'aes128gcm',
-          'Content-Type': 'application/octet-stream',
-        },
-      });
-      await response.body?.cancel();
-      if ([404, 410].includes(response.status)) {
-        await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND user_id=?')
-          .bind(d.endpoint, user)
-          .run();
-      }
-      if (!response.ok) throw new Error('Push service status ' + response.status);
-    }),
-  );
-  for (const result of attempts) {
-    if (result.status === 'rejected') console.warn('Push failed', result.reason?.message);
+  // Keep up to four devices per tracker inline. Larger fan-outs run in
+  // bounded, independent invocations, without dropping devices or hits.
+  if (env.INVENTORY && results.length > 4) {
+    let sent = 0;
+    for (let i = 0; i < results.length; i += 24) {
+      const stub = env.INVENTORY.getByName('push-' + user);
+      sent += await stub.deliver(user, payload, results.slice(i, i + 24));
+    }
+    return sent;
   }
-  return attempts.filter((r) => r.status === 'fulfilled').length;
+  return deliver(env, user, payload, results);
+}
+
+export async function deliver(env: Env, user: number, payload: Payload, devices: Device[]) {
+  const stale: D1PreparedStatement[] = [];
+  let sent = 0;
+  for (let i = 0; i < devices.length; i += 6) {
+    const attempts = await Promise.allSettled(
+      devices.slice(i, i + 6).map(async (d) => {
+        const body = await encrypt(utf8(JSON.stringify(payload)), d);
+        const response = await fetch(d.endpoint, {
+          method: 'POST',
+          redirect: 'manual',
+          body,
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            Authorization: await authorization(d.endpoint, env),
+            TTL: '3600',
+            Urgency: 'high',
+            'Content-Encoding': 'aes128gcm',
+            'Content-Type': 'application/octet-stream',
+          },
+        });
+        await response.body?.cancel();
+        if ([404, 410].includes(response.status)) {
+          stale.push(
+            env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND user_id=?').bind(
+              d.endpoint,
+              user,
+            ),
+          );
+        }
+        if (!response.ok) throw new Error('Push service status ' + response.status);
+      }),
+    );
+    for (const result of attempts) {
+      if (result.status === 'rejected') console.warn('Push failed', result.reason?.message);
+    }
+    sent += attempts.filter((r) => r.status === 'fulfilled').length;
+  }
+  if (stale.length) await env.DB.batch(stale);
+  return sent;
 }

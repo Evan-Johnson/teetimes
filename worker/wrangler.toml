@@ -12,3 +12,12 @@ database_id = "ba9f2c97-45d6-4567-afd1-3b8aa67ccbc3"
 
 [triggers]
 crons = ["*/2 * * * *"]
+
+# Parse provider responses and run scheduled checks outside the 10 ms entrypoint.
+[[durable_objects.bindings]]
+name = "INVENTORY"
+class_name = "Inventory"
+
+[[migrations]]
+tag = "inventory-v1"
+new_sqlite_classes = ["Inventory"]

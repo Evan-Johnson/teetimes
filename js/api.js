@@ -13,7 +13,8 @@ export async function api(path, method = 'GET', data) {
       headers,
       body: JSON.stringify(data),
       cache: 'no-store',
-      signal: AbortSignal.timeout(22000),
+      // A cold search may need a ZIP lookup and four waves of six provider requests.
+      signal: AbortSignal.timeout(path.startsWith('/search?') ? 45000 : 22000),
     });
   } catch (error) {
     if (!navigator.onLine) throw new Error('You’re offline. Reconnect and try again.');

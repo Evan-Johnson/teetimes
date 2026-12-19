@@ -1,6 +1,6 @@
 const scope = new URL(self.registration.scope);
 const prefix = 'tee-times:' + scope.pathname + ':';
-const cacheName = prefix + 'v1';
+const cacheName = prefix + 'v2';
 const shell = [
   './',
   'index.html',

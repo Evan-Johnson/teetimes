@@ -1,12 +1,23 @@
+import { DurableObject } from 'cloudflare:workers';
 import { authenticate, json, profile, profileName } from './auth';
-import { availability, location, matching } from './availability';
-import { ApiError, check, count, expired, parseWindow, validDate, validTime, type Env } from './common';
-import { byId, courses, miles } from './courses';
-import { device, notify } from './push';
+import { availabilityMany, key, location, matching } from './availability';
+import {
+  ApiError,
+  check,
+  count,
+  expired,
+  parseWindow,
+  validDate,
+  validTime,
+  type Env,
+  type Window,
+} from './common';
+import { catalog, enabled, miles } from './courses';
+import { device, notify, deliver, type Device, type Payload } from './push';
 import { expire, list, runTrackers } from './trackers';
 
-function courseFor(id: unknown) {
-  const course = typeof id === 'string' && byId.get(id);
+function courseFor(id: unknown, env: Env) {
+  const course = typeof id === 'string' && enabled(id, env.DEV);
   if (!course) throw new ApiError(404, 'unknown_course', 'Unknown course.');
   return course;
 }
@@ -24,9 +35,24 @@ async function search(env: Env, user: number, params: URLSearchParams) {
   check(/^[1-4]$/.test(fields.players), 'Choose 1–4 players.');
   const w = parseWindow({ ...fields, players: Number(fields.players) });
   const center = await location(fields.zip, env.DB);
-  const nearby = courses
+  const input = { user, w, center, radius: Number(fields.radius) };
+  if (env.INVENTORY) return env.INVENTORY.getByName('search-' + w.date).search(input);
+  return searchCourses(env, input);
+}
+
+interface SearchInput {
+  user: number;
+  w: Window;
+  center: { lat: number; lon: number };
+  radius: number;
+}
+
+export const SEARCH_LIMIT = 30;
+
+async function searchCourses(env: Env, { user, w, center, radius }: SearchInput) {
+  const nearby = catalog(env.DEV)
     .map((c) => ({ course: c, distance: miles(center, c) }))
-    .filter((r) => r.distance <= Number(fields.radius));
+    .filter((r) => r.distance <= radius);
   const fav = await favorites(env.DB, user);
   const tracking = await env.DB.prepare(
     `SELECT course_id FROM trackers WHERE user_id=? AND date=?
@@ -34,19 +60,27 @@ async function search(env: Env, user: number, params: URLSearchParams) {
   )
     .bind(user, w.date, w.from, w.to, w.players)
     .all<{ course_id: string }>();
-  const settled = await Promise.allSettled(
-    nearby.map(({ course }) => availability(course, w.date, env)),
+  nearby.sort(
+    (a, b) =>
+      Number(fav.includes(b.course.id)) - Number(fav.includes(a.course.id)) || a.distance - b.distance,
   );
+  // All in-radius favorites come first, even when the user stars the entire catalog.
+  const selected = nearby.filter(({ course }, i) => i < SEARCH_LIMIT || fav.includes(course.id));
+  const lookups = selected.map(({ course }) => ({ course, date: w.date }));
+  const results = await availabilityMany(lookups, env);
   const cards = nearby.map(({ course, distance }, i) => {
     const { id, name, city, bookingUrl } = course;
-    const result = settled[i];
-    const times =
-      result.status === 'fulfilled'
-        ? matching(result.value, w).map((t) => ({
-            ...t,
-            bookingUrl: t.bookingUrl || bookingUrl,
-          }))
-        : [];
+    const checked = i < selected.length;
+    const all = checked ? results.get(key(lookups[i])) : undefined;
+    const times = all
+      ? matching(all, w).map(({ time, spots, price, holes, bookingUrl: link }) => ({
+          time,
+          spots,
+          price,
+          holes,
+          bookingUrl: link || bookingUrl,
+        }))
+      : [];
     return {
       id,
       name,
@@ -56,7 +90,7 @@ async function search(env: Env, user: number, params: URLSearchParams) {
       favorite: fav.includes(id),
       tracking: tracking.results.some((t) => t.course_id === id) && !expired(w, course.tz),
       times,
-      status: result.status === 'fulfilled' ? 'ok' : 'error',
+      status: !checked ? 'skipped' : all ? 'ok' : 'error',
     };
   });
   return {
@@ -69,9 +103,10 @@ async function search(env: Env, user: number, params: URLSearchParams) {
   };
 }
 
-async function addTracker(request: Request, db: D1Database, user: number) {
+async function addTracker(request: Request, env: Env, user: number) {
+  const db = env.DB;
   const data = await json(request);
-  const course = courseFor(data.courseId);
+  const course = courseFor(data.courseId, env);
   const w = parseWindow(data, course.tz);
   check(!expired(w, course.tz), 'This window has ended.');
   await expire(db, Date.now(), user);
@@ -81,11 +116,12 @@ async function addTracker(request: Request, db: D1Database, user: number) {
     .prepare(
       `INSERT OR IGNORE INTO trackers(user_id,course_id,date,start_time,end_time,players)
     SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM favorites WHERE user_id=? AND course_id=?)
-    AND (SELECT COUNT(*) FROM trackers WHERE user_id=? AND expired_at IS NULL)<20`,
+    AND (SELECT COUNT(*) FROM trackers WHERE user_id=? AND expired_at IS NULL
+     AND course_id IN (SELECT value FROM json_each(?)))<20`,
     )
-    .bind(...args, user, course.id, user)
+    .bind(...args, user, course.id, user, JSON.stringify(catalog(env.DEV).map((c) => c.id)))
     .run();
-  const tracker = (await list(db, user)).find(
+  const tracker = (await list(db, user, env.DEV)).find(
     (t) =>
       t.courseId === course.id &&
       t.date === w.date &&
@@ -122,12 +158,12 @@ async function route(request: Request, env: Env) {
       return { name };
     }
     case 'GET /api/favorites':
-      return { favorites: await favorites(db, user) };
+      return { favorites: (await favorites(db, user)).filter((id) => enabled(id, env.DEV)) };
     case 'GET /api/trackers':
       await expire(db, Date.now(), user);
-      return { trackers: await list(db, user) };
+      return { trackers: await list(db, user, env.DEV) };
     case 'POST /api/trackers':
-      return addTracker(request, db, user);
+      return addTracker(request, env, user);
     case 'GET /api/push/key':
       return { publicKey: env.VAPID_PUBLIC_KEY };
     case 'POST /api/push/subscribe': {
@@ -169,7 +205,7 @@ async function route(request: Request, env: Env) {
     }
     case 'POST /api/dev/demo-open': {
       const { courseId, date, time, spots } = await json(request);
-      const course = courseFor(courseId);
+      const course = courseFor(courseId, env);
       check(
         course.provider === 'demo' && course.providerConfig.mode === 'full',
         'Choose a full demo course.',
@@ -188,7 +224,7 @@ async function route(request: Request, env: Env) {
   }
   const fav = path.match(/^\/api\/favorites\/([^/]+)$/);
   if (fav && ['PUT', 'DELETE'].includes(method)) {
-    const { id } = courseFor(fav[1]);
+    const { id } = courseFor(fav[1], env);
     await db
       .prepare(
         method === 'PUT'
@@ -219,6 +255,21 @@ async function route(request: Request, env: Env) {
   throw missing;
 }
 
+// Free Workers have 10 ms of CPU. Pass the completed response through RPC
+// so the entrypoint never parses or re-encodes a full day's inventory.
+// D1 remains the only store. Direct calls also support isolated unit tests.
+export class Inventory extends DurableObject<Env> {
+  async search(input: SearchInput) {
+    return Response.json(await searchCourses(this.env, input));
+  }
+  async deliver(user: number, payload: Payload, devices: Device[]) {
+    return deliver(this.env, user, payload, devices);
+  }
+  async check() {
+    await runTrackers(this.env);
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env) {
     const headers = new Headers({ Vary: 'Origin', 'Cache-Control': 'no-store' });
@@ -241,6 +292,10 @@ export default {
         return new Response(null, { status: 204, headers });
       }
       const result = await route(request, env);
+      if (result instanceof Response) {
+        headers.set('Content-Type', 'application/json');
+        return new Response(result.body, { headers, status: result.status });
+      }
       return Response.json(result, {
         status: request.url.endsWith('/api/profiles') ? 201 : 200,
         headers,
@@ -255,6 +310,7 @@ export default {
     }
   },
   async scheduled(_event: ScheduledController, env: Env) {
+    if (env.INVENTORY) return env.INVENTORY.getByName('trackers').check();
     await runTrackers(env);
   },
 } satisfies ExportedHandler<Env>;

@@ -1,0 +1,39 @@
+{
+  "status": "open",
+  "teetimes": [
+    {
+      "id": 576246361,
+      "uuid": "1bb94d9a-e6d7-418d-b627-4cb9bace802c",
+      "course": {
+        "id": 2764,
+        "bookable_holes": [
+          18
+        ],
+        "holes": 18,
+        "name": "The Foothills Golf Club",
+        "uuid": "cbff2449-929d-47da-ba51-b8b72dc72e6e"
+      },
+      "hole": 1,
+      "has_cart": false,
+      "min_player_size": 1,
+      "max_player_size": 4,
+      "starts_at": "2026-12-23T14:36:00Z",
+      "start_time": "7:36",
+      "date": "2026-12-23",
+      "event_id": null,
+      "has_deal": false,
+      "default_price": {
+        "green_fee": 84.55,
+        "half_cart": null,
+        "one_person_cart": null,
+        "player_type_id": 10434,
+        "subtotal": 84.55,
+        "bookable_holes": 18,
+        "affiliation_type": "Public"
+      },
+      "departure": null,
+      "format": "normal",
+      "frozen": false
+    }
+  ]
+}
