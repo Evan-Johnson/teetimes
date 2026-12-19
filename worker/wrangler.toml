@@ -3,12 +3,12 @@ main = "src/index.ts"
 compatibility_date = "2026-07-01"
 
 [vars]
-ALLOWED_ORIGINS = ""
+ALLOWED_ORIGINS = "https://evan-johnson.github.io"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "tee-times"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "ba9f2c97-45d6-4567-afd1-3b8aa67ccbc3"
 
 [triggers]
 crons = ["*/2 * * * *"]
