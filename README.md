@@ -2,9 +2,9 @@
 
 Tee Times is a phone-first PWA for finding golf openings and watching favorite courses. The app is static HTML, CSS, and ES modules. A Cloudflare Worker handles profiles, searches, D1 storage, a two-minute scheduled check, and encrypted Web Push. The app never places a reservation.
 
-Search the Phoenix area for public tee times at **31 course and rate entries** across TeeItUp, foreUP and Quick18. Separate cards distinguish named courses and separately bookable nines. Choose a ZIP on first use. The app remembers the last search. Times are course-local and prices, when provided, are per player. Confirm the final rate, fees and restrictions on the linked booking page.
+Search the Phoenix area (plus Forty Niner in Tucson) for public tee times at **33 course and rate entries** across TeeItUp, foreUP and Quick18. Separate cards distinguish named courses and separately bookable nines. Enter a city (Arizona by default), city and state, or five-digit ZIP. Optionally narrow results by course name. Partial names and minor typos work, so “The Lakes” near 85048 finds Ahwatukee Lakes Golf Club and Greenfield Lakes Golf Course within 25 miles. The app remembers the last search. Times are course-local and prices, when provided, are per player. Confirm the final rate, fees and restrictions on the linked booking page.
 
-The Worker uses Zippopotam.us for ZIP coordinates and a shared 60-second D1 availability cache. Each search prioritizes favorites, then checks the nearest remaining courses up to 30 total. All in-radius favorites are checked even above 30. Other cards say “Not checked - narrow your radius”. The [Worker guide](worker/README.md) covers providers, coverage gaps and Free plan limits.
+The Worker uses Zippopotam.us for city and ZIP coordinates and a shared 60-second D1 availability cache. After filtering by radius and name, each search prioritizes favorites, then checks the nearest remaining courses up to 30 total. All matching in-radius favorites are checked even above 30. Other cards say “Not checked - narrow your radius”. The [Worker guide](worker/README.md) covers providers, coverage gaps and Free plan limits.
 
 Local `DEV=1` also enables four fictional courses near **80202**. Only these courses use example.com.
 
@@ -55,7 +55,7 @@ Use Node.js 24 and npm. Run the following commands from the repository root.
 
 ## Try a demo opening locally
 
-Search ZIP 80202 for next Saturday from 8 AM to noon. Star **Foxglove Links**, then tap **Track this slot**. Enable notifications if supported. In a third terminal, run this from `worker/` with the same profile's sync code and the exact date chosen in the app. The script reads the code without echoing it in Bash or Zsh.
+Leave Course name blank and search ZIP 80202 for next Saturday from 8 AM to noon. Star **Foxglove Links**, then tap **Track this slot**. Enable notifications if supported. In a third terminal, run this from `worker/` with the same profile's sync code and the exact date chosen in the app. The script reads the code without echoing it in Bash or Zsh.
 
 ```sh
 printf 'Sync code > '

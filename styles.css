@@ -280,6 +280,10 @@ input:is([type='time'], [type='date']) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 12px;
 }
+.filters label:nth-child(-n + 2),
+.filters label:nth-child(5) {
+  grid-column: span 2;
+}
 .filters .primary {
   grid-column: 1/-1;
   margin-top: 5px;
@@ -419,7 +423,11 @@ dialog .muted {
     grid-template-columns: 1.1fr 0.9fr 1.3fr 0.8fr;
     padding: 24px;
   }
-  .filters label:nth-child(n + 5) {
+  .filters label:nth-child(5) {
+    grid-column: auto;
+  }
+  .filters label:nth-child(4),
+  .filters label:nth-child(n + 6) {
     grid-column: span 2;
   }
   .card {

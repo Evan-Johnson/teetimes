@@ -176,7 +176,7 @@ function defaults() {
   const now = today();
   const saturday = dayAt(now, 6 - new Date(now).getUTCDay() || 7);
   const values = read('query', {
-    zip: local ? '80202' : '',
+    near: local ? '80202' : '',
     from: '08:00',
     to: '12:00',
     players: 2,
@@ -203,10 +203,17 @@ const details = (w) => clock(w.from) + ' – ' + clock(w.to) + ' · ' + players(
 function search() {
   const q = defaults();
   const form = el('form', 'panel filters');
-  const zip = field(form, 'ZIP code', 'zip', 'text', q.zip, {
-    inputMode: 'numeric',
-    pattern: '[0-9]{5}',
-    maxLength: 5,
+  const near = field(form, 'City or ZIP', 'near', 'text', q.near ?? q.zip ?? '', {
+    maxLength: 50,
+    placeholder: 'Phoenix or 85048',
+    autocomplete: 'off',
+  });
+  field(form, 'Course name', 'name', 'search', q.name ?? '', {
+    required: false,
+    maxLength: 60,
+    placeholder: 'Any course',
+    autocomplete: 'off',
+    enterKeyHint: 'search',
   });
   field(form, 'Radius', 'radius', [10, 25, 50], q.radius);
   field(form, 'Date', 'date', 'date', q.date, { min: today(), max: dayAt(today(), 60) });
@@ -237,12 +244,20 @@ function search() {
       return;
     }
     const params = new URLSearchParams(new FormData(form));
+    const snapshot = String(params);
+    const name = params.get('name').trim();
+    if (name) params.set('name', name);
+    else params.delete('name');
     const query = Object.fromEntries(params);
     const w = { ...query, players: Number(query.players) };
     const render = (cards) => {
       if (!cards.length) {
         results.replaceChildren(
-          status('No courses in this radius. Try a wider radius or another ZIP code.'),
+          status(
+            name
+              ? `No courses matching “${name}” within ${query.radius} miles. Try a wider radius or a different name.`
+              : 'No courses in this radius. Try a wider radius or another city or ZIP code.',
+          ),
         );
         return;
       }
@@ -265,11 +280,11 @@ function search() {
         save('query', query);
         results.replaceChildren(status('Checking nearby courses…'));
         const { courses } = await api('/search?' + params);
-        if (String(new URLSearchParams(new FormData(form))) !== String(params)) return;
+        if (String(new URLSearchParams(new FormData(form))) !== snapshot) return;
         lastSearch = query;
         summary.hidden = true;
         render(courses);
-        if (zip.isConnected && document.activeElement === submit)
+        if (near.isConnected && document.activeElement === submit)
           results.scrollIntoView({ block: 'start' });
       },
       results,

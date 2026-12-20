@@ -1,4 +1,4 @@
-import { ApiError, type Env, type Window } from './common';
+import { ApiError, check, type Env, type Window } from './common';
 import type { Course } from './courses';
 import { demo } from './connectors/demo';
 import type { Connector, TeeTime } from './connectors/types';
@@ -29,31 +29,71 @@ export function matching(times: TeeTime[], w: Window) {
   return [...slots.values()].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
 }
 
-export async function location(zip: string, db: D1Database) {
+function place(near: string) {
+  near = near.trim();
+  if (/^\d{5}$/.test(near)) return { key: near, path: near, zip: true };
+  const normalized = near.trim().toLowerCase().replace(/ +/g, ' ');
+  const match = /^([a-z .'-]+?)(?:, ?([a-z]{2})| ([a-z]{2}))?$/.exec(normalized);
+  const city = match?.[1].trim() ?? '';
+  check(
+    city.length >= 2 && city.length <= 40 && /[a-z]/.test(city),
+    'Enter a city or five-digit ZIP code.',
+  );
+  const state = match?.[2] ?? match?.[3] ?? 'az';
+  return { key: state + '/' + city, path: state + '/' + encodeURIComponent(city), zip: false };
+}
+
+export async function location(near: string, db: D1Database) {
+  const { key, path, zip } = place(near);
   const saved = await db
     .prepare('SELECT lat,lon FROM zip_cache WHERE zip=?')
-    .bind(zip)
+    .bind(key)
     .first<{ lat: number; lon: number }>();
   if (saved) return saved;
 
-  const unavailable = new ApiError(502, 'zip_service', 'Could not look up the ZIP code. Try again.');
-  const response = await fetch('https://api.zippopotam.us/us/' + zip, {
+  const unavailable = new ApiError(
+    502,
+    'zip_service',
+    zip ? 'Could not look up the ZIP code. Try again.' : 'Could not look up the city. Try again.',
+  );
+  const response = await fetch('https://api.zippopotam.us/us/' + path, {
     redirect: 'manual',
     signal: AbortSignal.timeout(8000),
   }).catch(() => {
     throw unavailable;
   });
-  if (response.status === 404) throw new ApiError(404, 'unknown_zip', 'Unknown ZIP code.');
+  const unknown = zip
+    ? new ApiError(404, 'unknown_zip', 'Unknown ZIP code.')
+    : new ApiError(404, 'unknown_place', `Couldn't find that city. Try "City, ST" or a ZIP code.`);
+  if (response.status === 404) throw unknown;
   if (!response.ok) throw unavailable;
   const data = await response
     .json<{ places?: { latitude: string; longitude: string }[] }>()
     .catch(() => {
       throw unavailable;
     });
-  const lat = Number(data.places?.[0]?.latitude);
-  const lon = Number(data.places?.[0]?.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw unavailable;
-  await db.prepare('INSERT OR IGNORE INTO zip_cache VALUES (?,?,?)').bind(zip, lat, lon).run();
+  const places = data?.places ?? [];
+  let lat = 0,
+    lon = 0,
+    count = 0;
+  for (const p of zip ? places.slice(0, 1) : places) {
+    const y = Number(p?.latitude ?? NaN);
+    const x = Number(p?.longitude ?? NaN);
+    if (
+      !Number.isFinite(y) ||
+      !Number.isFinite(x) ||
+      !String(p.latitude).trim() ||
+      !String(p.longitude).trim()
+    )
+      continue;
+    lat += y;
+    lon += x;
+    count++;
+  }
+  if (!count) throw zip ? unavailable : unknown;
+  lat /= count;
+  lon /= count;
+  await db.prepare('INSERT OR IGNORE INTO zip_cache VALUES (?,?,?)').bind(key, lat, lon).run();
   return { lat, lon };
 }
 

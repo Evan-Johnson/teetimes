@@ -1,3 +1,4 @@
+import { nameMatches } from './match';
 import { DurableObject } from 'cloudflare:workers';
 import { authenticate, json, profile, profileName } from './auth';
 import { availabilityMany, key, location, matching } from './availability';
@@ -30,12 +31,13 @@ async function favorites(db: D1Database, user: number) {
 }
 async function search(env: Env, user: number, params: URLSearchParams) {
   const fields = Object.fromEntries(params);
-  check(/^\d{5}$/.test(fields.zip), 'Enter a five-digit ZIP code.');
+  const name = fields.name?.trim() ?? '';
+  check(name.length <= 60, 'Enter a course name of at most 60 characters.');
   check(['10', '25', '50'].includes(fields.radius), 'Choose 10, 25 or 50 miles.');
   check(/^[1-4]$/.test(fields.players), 'Choose 1–4 players.');
   const w = parseWindow({ ...fields, players: Number(fields.players) });
-  const center = await location(fields.zip, env.DB);
-  const input = { user, w, center, radius: Number(fields.radius) };
+  const center = await location(fields.near ?? fields.zip ?? '', env.DB);
+  const input = { user, w, center, name, radius: Number(fields.radius) };
   if (env.INVENTORY) return env.INVENTORY.getByName('search-' + w.date).search(input);
   return searchCourses(env, input);
 }
@@ -44,15 +46,16 @@ interface SearchInput {
   user: number;
   w: Window;
   center: { lat: number; lon: number };
+  name: string;
   radius: number;
 }
 
 export const SEARCH_LIMIT = 30;
 
-async function searchCourses(env: Env, { user, w, center, radius }: SearchInput) {
+async function searchCourses(env: Env, { user, w, center, name, radius }: SearchInput) {
   const nearby = catalog(env.DEV)
     .map((c) => ({ course: c, distance: miles(center, c) }))
-    .filter((r) => r.distance <= radius);
+    .filter((r) => r.distance <= radius && (!name || nameMatches(name, r.course.name)));
   const fav = await favorites(env.DB, user);
   const tracking = await env.DB.prepare(
     `SELECT course_id FROM trackers WHERE user_id=? AND date=?

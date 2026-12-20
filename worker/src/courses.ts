@@ -97,6 +97,16 @@ export const phoenix: Course[] = [
     'ahwatukee-golf-club.book',
   ),
   kenna(
+    'ahwatukee-lakes',
+    'Ahwatukee Lakes Golf Club',
+    'Phoenix',
+    33.32925,
+    -111.989243,
+    'ahwatukee-lakes-golf-club',
+    556,
+    '54f14b740c8ad60378b0105b',
+  ),
+  kenna(
     'arizona-grand',
     'Arizona Grand Golf Course',
     'Phoenix',
@@ -300,6 +310,16 @@ export const phoenix: Course[] = [
     '02f1c68d-dece-4d30-8241-16944f76d758',
     13255,
     '555e8e47b30c3c030031f191',
+  ),
+  kenna(
+    'forty-niner',
+    'Forty Niner Country Club (49er)',
+    'Tucson',
+    32.250875,
+    -110.736038,
+    'forty-niner-country-club',
+    302,
+    '54f14b530c8ad60378b00e19',
   ),
   // Census address matches for foreUP and Quick18, except Papago and Duke
   // (OpenStreetMap contributors via Nominatim, https://osm.org/copyright).

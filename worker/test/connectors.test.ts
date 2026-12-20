@@ -37,7 +37,7 @@ it('uses local course day over UTC midnight, cents, remaining spots and public r
 
 it('groups six Phoenix facilities and splits returned days by ID, independent of order', async () => {
   const groups = groupsFor(phoenix.map((course) => ({ course, date })));
-  expect(groups).toHaveLength(23);
+  expect(groups).toHaveLength(25);
   const muni = groups.find((g) => g.length === 6)!;
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([...city].reverse()));
   const schedules = await teeitup.getGroup!(

@@ -22,8 +22,11 @@ window.HTMLDialogElement.prototype.close = function () {};
 window.scrollTo = () => {};
 const { save, read } = await import('../../js/store.js');
 save('profile', { token: 'local' });
-globalThis.fetch = async () =>
-  Response.json({
+let params;
+globalThis.fetch = async (url) => {
+  params = new URL(url).searchParams;
+  if (params.has('name')) return Response.json({ courses: [] });
+  return Response.json({
     courses: [
       { name: 'No result', status: 'skipped', times: [] },
       {
@@ -37,17 +40,30 @@ globalThis.fetch = async () =>
       },
     ],
   });
+};
 await import('../../js/app.js');
-const zip = document.querySelector('[name=zip]');
-assert.equal(zip.value, '');
+const near = document.querySelector('[name=near]');
+assert.equal(near.value, '');
 assert.doesNotMatch(document.body.textContent, /Demo|Denver|80202/);
-zip.value = '85281';
+near.value = '85281';
 document.querySelector('form').requestSubmit();
 await new Promise((resolve) => setImmediate(resolve));
 assert.match(document.body.textContent, /Not checked - narrow your radius/);
 assert.doesNotMatch(document.body.textContent, /\$0/);
 assert.equal(document.querySelectorAll('.slot').length, 2);
-assert.equal(read('query').zip, '85281');
-console.log(
-  'Passed production DOM check for blank ZIP, remembered values, demo copy, unchecked status and absent prices.',
+assert.equal(read('query').near, '85281');
+assert.equal(params.get('near'), '85281');
+assert.equal(params.has('name'), false);
+const course = document.querySelector('[name=name]');
+assert.equal(course.required, false);
+course.value = ' The Lakes ';
+near.value = 'Phoenix';
+document.querySelector('form').requestSubmit();
+await new Promise((resolve) => setImmediate(resolve));
+assert.equal(params.get('name'), 'The Lakes');
+assert.equal(read('query').name, 'The Lakes');
+assert.equal(
+  document.querySelector('.results').textContent,
+  'No courses matching “The Lakes” within 25 miles. Try a wider radius or a different name.',
 );
+console.log('Passed production search form, course filter, empty state and result card checks.');

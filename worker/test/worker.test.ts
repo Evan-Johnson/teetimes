@@ -161,7 +161,7 @@ it('checks CORS on preflights and responses, with dev-only localhost', async () 
 it('rejects invalid search values, unknown ZIPs and production demo changes', async () => {
   await create();
   for (const [key, value] of Object.entries({
-    zip: 'abcde',
+    zip: 'abc12',
     date: '2000-01-01',
     players: '5',
     from: '10:00',
@@ -444,11 +444,11 @@ it('bounds a cold Phoenix search and shares a single cache read and write batch'
   const read = vi.spyOn(DB, 'prepare');
   const batch = vi.spyOn(DB, 'batch');
   const first = (await api(query)).courses;
-  expect(first).toHaveLength(31);
+  expect(first).toHaveLength(32);
   expect(first.filter((c: any) => c.status === 'ok')).toHaveLength(30);
   const farthest = first.at(-1);
   expect(farthest.status).toBe('skipped');
-  expect(fetch.mock.calls.length).toBeLessThanOrEqual(23);
+  expect(fetch.mock.calls.length).toBeLessThanOrEqual(24);
   expect(fetch.mock.calls.length).toBeGreaterThanOrEqual(22);
   expect(read.mock.calls.filter(([sql]) => sql.includes('FROM availability_cache'))).toHaveLength(1);
   expect(batch).toHaveBeenCalledTimes(1);
@@ -458,7 +458,7 @@ it('bounds a cold Phoenix search and shares a single cache read and write batch'
   await api('/favorites/' + farthest.id, 'PUT');
   const next = (await api(query)).courses;
   expect(next[0]).toMatchObject({ id: farthest.id, status: 'ok', favorite: true });
-  expect(next.filter((c: any) => c.status === 'skipped')).toHaveLength(1);
+  expect(next.filter((c: any) => c.status === 'skipped')).toHaveLength(2);
   expect(fetch).toHaveBeenCalledTimes(1);
   // Favoriting every course is safe even if the normal cutoff is exceeded.
   await DB.batch(
@@ -533,4 +533,54 @@ it('splits large tracker device lists into bounded deliveries without losing rec
   expect(deliver.mock.calls.flatMap((call) => call[2].map((d) => d.endpoint)).sort()).toEqual(
     devices.sort(),
   );
+});
+
+it('requests only the matching in-radius facilities', async () => {
+  await create();
+  await DB.prepare("INSERT INTO zip_cache VALUES ('85048',33.3,-112)").run();
+  const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([]));
+  const query = search + '&near=85048&name=The+Lakes';
+  expect((await api(query)).courses).toMatchObject([
+    { id: 'ahwatukee-lakes', status: 'ok' },
+    { id: 'greenfield', status: 'ok' },
+  ]);
+  const ids = network.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('facilityIds'));
+  expect(ids.sort()).toEqual(['4481', '556']);
+  expect((await api(query + '&radius=10')).courses).toMatchObject([{ id: 'ahwatukee-lakes' }]);
+});
+
+it('averages finite city coordinates and shares the normalized cache key', async () => {
+  await create();
+  const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    Response.json({
+      places: [
+        { latitude: '32', longitude: '-110' },
+        { latitude: '34', longitude: '-112' },
+        { latitude: 'bad', longitude: '-115' },
+      ],
+    }),
+  );
+  for (const near of ['Paradise++Valley', 'Paradise+Valley,+AZ', 'paradise+valley+az'])
+    await api(search + '&name=xyz&near=' + near);
+  expect(network).toHaveBeenCalledOnce();
+  expect(network.mock.calls[0][0]).toBe('https://api.zippopotam.us/us/az/paradise%20valley');
+  expect(
+    await DB.prepare("SELECT lat,lon FROM zip_cache WHERE zip='az/paradise valley'").first(),
+  ).toEqual({ lat: 33, lon: -111 });
+});
+
+it('rejects invalid places, long names and unknown cities', async () => {
+  await create();
+  const network = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json({ places: [] }));
+  for (const field of ['near=1234', 'near=bad!', 'near=', 'name=' + 'x'.repeat(61)])
+    expect((await api(search + '&' + field, 'GET', undefined, 400)).error.code).toBe('invalid_input');
+  expect(network).not.toHaveBeenCalled();
+  for (const city of ['Unknown,+CO', 'Missing'])
+    expect((await api(search + '&near=' + city, 'GET', undefined, 404)).error.code).toBe(
+      'unknown_place',
+    );
+  expect(network.mock.calls[0][0]).toBe('https://api.zippopotam.us/us/co/unknown');
 });
